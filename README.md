@@ -213,7 +213,7 @@ Snapshot filenames can contain `YYYY-MM-DD`, `YYYY_MM_DD` or `YYYYMMDD`, for exa
 | --- | --- | --- | --- |
 | `Main SQL ingestion` | `Zenoti` | `Dockerfile` | `python run_all.py` |
 | `HyperConnect` | `Zenoti` | `zconnect/Dockerfile` | `python zconnect/sync_hc.py` |
-| `Member Report` | `Zenoti` | `member_report/Dockerfile` | `python -u member_report/run_member_reports.py` |
+| `Member Report` | Repository root (leave blank) | `Zenoti/member_report/Dockerfile` | `python -u member_report/run_member_reports.py` |
 | `PO / Transfer` | `Repository root (leave blank)` | `Zenoti/PO_Transfer/Dockerfile` | `python -u run_all.py` |
 | `Form exports` | `Zenoti` | `guest_form_retrieve/Dockerfile` | `python guest_form_retrieve/service_forms.py` |
 

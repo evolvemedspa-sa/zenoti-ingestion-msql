@@ -1,4 +1,4 @@
-# Railway root directory: Zenoti. Dockerfile path: member_report/Dockerfile.
+# Build from the repository root with -f Zenoti/member_report/Dockerfile.
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 TZ=Etc/UTC
@@ -13,15 +13,15 @@ RUN apt-get update && \
     ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18 && \
     rm -rf /var/lib/apt/lists/*
 
-COPY member_report/requirements.txt ./member_report/
+COPY Zenoti/member_report/requirements.txt ./member_report/
 RUN python -m pip install --no-cache-dir -r member_report/requirements.txt && \
     python -m playwright install --with-deps chromium && \
     rm -rf /var/lib/apt/lists/*
 
-COPY db_helper.py ./
-COPY guest_form_retrieve/_shared.py ./guest_form_retrieve/
-COPY PO_Transfer/service_log.py PO_Transfer/gdrive_helper.py ./PO_Transfer/
-COPY zconnect/login_headers.py ./zconnect/
-COPY member_report/*.py ./member_report/
+COPY Zenoti/db_helper.py ./
+COPY Zenoti/guest_form_retrieve/_shared.py ./guest_form_retrieve/
+COPY Zenoti/PO_Transfer/service_log.py Zenoti/PO_Transfer/gdrive_helper.py ./PO_Transfer/
+COPY Zenoti/zconnect/login_headers.py ./zconnect/
+COPY Zenoti/member_report/*.py ./member_report/
 
 CMD ["python", "-u", "member_report/run_member_reports.py"]
