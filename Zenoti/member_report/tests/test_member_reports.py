@@ -12,6 +12,47 @@ from Zenoti.member_report import ingest_member_reports as ingest, run_member_rep
 
 
 class IngestionTests(unittest.TestCase):
+    def test_header_only_reports_skip_sql(self):
+        header = ",".join(ingest.COLUMNS) + "\n\n"
+        paths = [Path(f"Member Report_01-{day:02}-2026.csv") for day in (1, 2)]
+        output = io.StringIO()
+        with patch.object(Path, "open", side_effect=lambda **kwargs: io.StringIO(header)), \
+                patch.object(ingest, "get_connection") as connect, \
+                patch.object(ingest, "configured_table") as table, redirect_stdout(output):
+            ingest.ingest_reports(paths)
+        table.assert_not_called()
+        connect.assert_not_called()
+        self.assertEqual(output.getvalue().count("CSV has 0 records"), 2)
+        self.assertNotIn("Done Ingestion", output.getvalue())
+
+    def test_empty_file_without_headers_is_invalid(self):
+        with patch.object(Path, "open", return_value=io.StringIO()), \
+                patch.object(ingest, "get_connection") as connect, \
+                self.assertRaisesRegex(ValueError, "headers"):
+            ingest.ingest_reports([Path("Member Report_01-01-2026.csv")])
+        connect.assert_not_called()
+
+    def test_mixed_range_only_replaces_populated_date(self):
+        header = ",".join(ingest.COLUMNS) + "\n"
+        record = ",".join("Example" if col == "Guest Name" else "" for col in ingest.COLUMNS)
+        paths = [Path(f"Member Report_01-{day:02}-2026.csv") for day in (1, 2, 3)]
+        streams = [io.StringIO(csv_text) for csv_text in (header, header + record, header)]
+        output = io.StringIO()
+        with patch.object(Path, "open", side_effect=streams), patch.object(ingest, "load_dotenv"), \
+                patch.object(ingest, "configured_table", return_value="test"), \
+                patch.object(ingest, "get_connection") as connect, redirect_stdout(output):
+            cursor = connect.return_value.cursor.return_value
+            cursor.fetchall.return_value = [(col,) for col in (*ingest.COLUMNS, "report_date")]
+            cursor.fetchone.return_value = (1,)
+            cursor.rowcount = 2
+            ingest.ingest_reports(paths)
+        _, delete, insert, count = cursor.execute.call_args_list
+        self.assertEqual(delete.args[1], "2026-01-02")
+        self.assertEqual(insert.args[1][-1], "2026-01-02")
+        self.assertEqual(count.args[1], "2026-01-02")
+        connect.return_value.commit.assert_called_once()
+        self.assertIn("files=1 | skipped=2 | verified=1", output.getvalue())
+
     def test_duplicate_dates_are_rejected_before_connecting(self):
         first = Path("Member Report_1-2-2026.csv")
         second = Path("Member_Report_01-02-2026.csv")
@@ -23,8 +64,10 @@ class IngestionTests(unittest.TestCase):
             self.assertIn(detail, str(error.exception))
 
     def test_missing_writable_column_stops_before_delete(self):
+        populated = ",".join(ingest.COLUMNS) + "\n" + ",".join("x" for _ in ingest.COLUMNS)
         for missing in ("Payment Amount", "report_date"):
             with self.subTest(missing=missing), patch.object(ingest, "get_connection") as connect, \
+                    patch.object(Path, "open", return_value=io.StringIO(populated)), \
                     patch.object(ingest, "load_dotenv"), patch.object(ingest, "configured_table", return_value="test"), \
                     redirect_stdout(io.StringIO()):
                 cursor = connect.return_value.cursor.return_value

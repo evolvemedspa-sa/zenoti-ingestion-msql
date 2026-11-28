@@ -77,16 +77,16 @@ def retain_run_log(path, output_dir):
             return
 
 
-def cleanup_work_folder(folder, committed_paths):
+def cleanup_work_folder(folder, processed_paths):
     try:
-        if not committed_paths and any(folder.iterdir()):
+        if not processed_paths and any(folder.iterdir()):
             print(f"Cleanup | CSVs retained for recovery in {folder}", flush=True)
             return
-        for path in committed_paths:
+        for path in processed_paths:
             path.unlink()
         folder.rmdir()
-        if committed_paths:
-            print(f"Cleanup | removed {len(committed_paths)} ingested CSV(s)", flush=True)
+        if processed_paths:
+            print(f"Cleanup | removed {len(processed_paths)} temporary CSV(s)", flush=True)
     except OSError as exc:
         print(f"Cleanup incomplete | {exc}", file=sys.stderr, flush=True)
 
@@ -111,7 +111,7 @@ def main(argv=None):
     log = service_log.start(filename, timestamps=True)
     started = monotonic()
     work_folder = None
-    committed_paths = []
+    processed_paths = []
     try:
         folder = args.output_dir
         if not args.keep_csv:
@@ -125,7 +125,7 @@ def main(argv=None):
         ])
         paths = [path for _, path in fetch.daily_report_paths(start, end, folder)]
         ingest.ingest_reports(paths)
-        committed_paths = paths
+        processed_paths = paths
         return 0
     except subprocess.CalledProcessError as exc:
         print(f"[failed] Fetch exited with code {exc.returncode}. SQL skipped. "
@@ -139,7 +139,7 @@ def main(argv=None):
         uploaded = False
         try:
             if work_folder is not None:
-                cleanup_work_folder(work_folder, committed_paths)
+                cleanup_work_folder(work_folder, processed_paths)
             elapsed_minutes = (monotonic() - started) / 60
             print(f"Report runtime | {elapsed_minutes:.2f} min", flush=True)
             # On fetch failure the SQL loader never had a chance to load local settings.

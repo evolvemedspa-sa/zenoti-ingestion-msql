@@ -11,6 +11,7 @@ import re
 import sys
 from contextlib import closing
 from datetime import date, datetime
+from itertools import chain
 from pathlib import Path
 from uuid import uuid4
 
@@ -74,34 +75,44 @@ def iso_date(value):
     return date.fromisoformat(value).isoformat()
 
 
-def read_report(path, report_date, columns):
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream, strict=True)
-        fields = [normalize_col(name) for name in (reader.fieldnames or [])]
-        missing = [name for name in COLUMNS if normalize_col(name) not in fields]
-        if missing or len(set(fields)) != len(fields):
-            raise ValueError(f"{path.name}: missing or duplicate Member Report headers. Missing: {', '.join(missing)}")
-        reader.fieldnames = fields
-        timestamp = datetime.now().isoformat(timespec="milliseconds")
-        metadata = {"reportdate": report_date.isoformat(), "sourcefile": path.name, "dateinserted": timestamp,
-                    "ingestiontimestamp": timestamp}
-        available = set(fields) | metadata.keys() | {"rowid", "rowindex"}
-        selected = [name for name in columns if normalize_col(name) in available]
-        keys = [normalize_col(name) for name in selected]
-        records = []
-        for index, row in enumerate(reader, start=1):
-            if None in row or None in row.values():
-                raise ValueError(f"{path.name}: unexpected field count in CSV record {index}.")
-            values = {key: value or None for key, value in row.items()}
-            values.update(metadata, rowindex=index)
-            if "rowid" in keys and not (values.get("rowid") or "").strip():
-                values["rowid"] = str(uuid4())
-            for key in ("saledate", "startdate"):
-                try:
-                    values[key] = iso_date(values[key])
-                except ValueError:
-                    raise ValueError(f"{path.name}: invalid {key} in CSV record {index}.") from None
-            records.append(tuple(values[key] for key in keys))
+def nonempty_reports(paths_by_date):
+    """Validate each CSV header and keep its stream open while its rows are consumed."""
+    for index, (report_date, path) in enumerate(paths_by_date.items(), start=1):
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream, strict=True)
+            fields = [normalize_col(name) for name in (reader.fieldnames or [])]
+            missing = [name for name in COLUMNS if normalize_col(name) not in fields]
+            if missing or len(set(fields)) != len(fields):
+                raise ValueError(f"{path.name}: missing or duplicate Member Report headers. Missing: {', '.join(missing)}")
+            reader.fieldnames = fields
+            first = next(reader, None)
+            if first is None:
+                print(f"Ingestion skipped | {report_date:%m/%d/%Y} | CSV has 0 records", flush=True)
+                continue
+            yield index, report_date, path, fields, chain((first,), reader)
+
+
+def report_records(path, report_date, fields, rows, columns):
+    timestamp = datetime.now().isoformat(timespec="milliseconds")
+    metadata = {"reportdate": report_date.isoformat(), "sourcefile": path.name, "dateinserted": timestamp,
+                "ingestiontimestamp": timestamp}
+    available = set(fields) | metadata.keys() | {"rowid", "rowindex"}
+    selected = [name for name in columns if normalize_col(name) in available]
+    keys = [normalize_col(name) for name in selected]
+    records = []
+    for index, row in enumerate(rows, start=1):
+        if None in row or None in row.values():
+            raise ValueError(f"{path.name}: unexpected field count in CSV record {index}.")
+        values = {key: value or None for key, value in row.items()}
+        values.update(metadata, rowindex=index)
+        if "rowid" in keys and not (values.get("rowid") or "").strip():
+            values["rowid"] = str(uuid4())
+        for key in ("saledate", "startdate"):
+            try:
+                values[key] = iso_date(values[key])
+            except ValueError:
+                raise ValueError(f"{path.name}: invalid {key} in CSV record {index}.") from None
+        records.append(tuple(values[key] for key in keys))
     return selected, records
 
 
@@ -128,6 +139,13 @@ def ingest_reports(paths):
     if not paths_by_date:
         print("No dated Member Report CSVs found.")
         return
+    with closing(nonempty_reports(paths_by_date)) as reports:
+        first = next(reports, None)
+        if first is not None:
+            load_reports(chain((first,), reports), len(paths_by_date))
+
+
+def load_reports(reports, file_count):
     load_dotenv(Path(__file__).with_name(".env"))
     load_dotenv(ZENOTI / ".env")
     print("Ingest to SQL MEMBER Table", flush=True)
@@ -148,12 +166,12 @@ def ingest_reports(paths):
         same_day = f"CAST({quote_identifier(date_column)} AS date) = ?"
         delete_sql = f"DELETE FROM {table} WITH (UPDLOCK, HOLDLOCK) WHERE {same_day}"
         count_sql = f"SELECT COUNT_BIG(*) FROM {table} WHERE {same_day}"
-        file_count = len(paths_by_date)
+        loaded_files = 0
         total_rows = 0
-        for index, (report_date, path) in enumerate(paths_by_date.items(), start=1):
+        for index, report_date, path, fields, rows in reports:
             # The legacy Windows SQL Server driver rejects native date parameters (HYC00).
             date_param = report_date.isoformat()
-            selected, records = read_report(path, report_date, columns)
+            selected, records = report_records(path, report_date, fields, rows, columns)
             try:
                 # Hold the date's key range until commit, including on first load.
                 cursor.execute(delete_sql, date_param)
@@ -168,11 +186,13 @@ def ingest_reports(paths):
                 conn.rollback()
                 raise RuntimeError(f"SQL load failed for {path.name}: {public_error_message(exc)}") from None
             total_rows += stored_count
+            loaded_files += 1
             progress = f"Verified file {index}/{file_count}" if file_count > 1 else "Done Ingestion"
             replaced = f" | replaced={removed_count:,}" if removed_count >= 0 else ""
             print(f"{progress} | {report_date:%m/%d/%Y} | verified={stored_count:,}{replaced}", flush=True)
         if file_count > 1:
-            print(f"Done Ingestion | files={file_count:,} | verified={total_rows:,}", flush=True)
+            skipped = f" | skipped={file_count - loaded_files:,}" if loaded_files < file_count else ""
+            print(f"Done Ingestion | files={loaded_files:,}{skipped} | verified={total_rows:,}", flush=True)
 
 
 def main():

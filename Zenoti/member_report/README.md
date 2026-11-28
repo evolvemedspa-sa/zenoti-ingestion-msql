@@ -52,13 +52,13 @@ python run_member_reports.py
 python run_member_reports.py --start-date 2026-10-01 --end-date 2026-10-31
 ```
 
-The runner fetches one CSV per day into a separate work folder under `downloads/daily/` or `--output-dir`. After SQL verifies and commits the full range, the runner removes that run’s CSVs and work folder. Historical files in the parent folder stay available. To keep dated exports there, run `python run_member_reports.py --keep-csv`.
+The runner fetches one CSV per day into a separate work folder under `downloads/daily/` or `--output-dir`. After each date has been loaded or skipped for having zero records, the runner removes that run’s CSVs and work folder. Historical files in the parent folder stay available. To keep dated exports there, run `python run_member_reports.py --keep-csv`.
 
 Use `--auth token` to use a current report bearer. A failed fetch stops the run before SQL ingestion starts. A fetch or SQL failure retains completed CSVs and prints their folder. Retry with both dates printed in the fetch failure log and the original authentication and output options.
 
 The loader checks that the destination has writable columns for all 17 report fields and `report_date` before replacing any rows. Each filename in a batch must identify a distinct calendar date. If two files identify the same date, the loader lists both paths and stops before opening SQL.
 
-For example, `Member Report_11-25-2026.csv` replaces all rows for November 25, 2026. The loader reads the CSV, deletes existing rows for that calendar date, and inserts the file's rows in one transaction. It commits after verifying that the SQL row count for the date matches the CSV. A header-only CSV clears the date. If the insert or count check fails, the transaction rolls back and the previous rows are preserved.
+When `Member Report_11-25-2026.csv` contains records, the loader replaces the rows for November 25, 2026 in one transaction. It commits after verifying that the SQL row count for the date matches the CSV. A valid header-only CSV logs `Ingestion skipped` and preserves the existing rows for its date. If all reports are header-only, the loader completes without opening SQL. If the insert or count check fails, the transaction rolls back and the previous rows are preserved.
 
 To load a saved CSV without fetching it again, run:
 
