@@ -1,0 +1,7 @@
+playwright
+pyodbc
+python-dotenv
+requests
+urllib3
+google-auth
+google-api-python-client

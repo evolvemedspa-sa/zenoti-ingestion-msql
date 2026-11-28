@@ -213,10 +213,13 @@ Snapshot filenames can contain `YYYY-MM-DD`, `YYYY_MM_DD` or `YYYYMMDD`, for exa
 | --- | --- | --- | --- |
 | `Main SQL ingestion` | `Zenoti` | `Dockerfile` | `python run_all.py` |
 | `HyperConnect` | `Zenoti` | `zconnect/Dockerfile` | `python zconnect/sync_hc.py` |
+| `Member Report` | `Zenoti` | `member_report/Dockerfile` | `python -u member_report/run_member_reports.py` |
 | `PO / Transfer` | `Repository root (leave blank)` | `Zenoti/PO_Transfer/Dockerfile` | `python -u run_all.py` |
 | `Form exports` | `Zenoti` | `guest_form_retrieve/Dockerfile` | `python guest_form_retrieve/service_forms.py` |
 
-The SQL images install ODBC Driver 18. HyperConnect and form images install Chromium; local browser login uses Chrome. The form image defaults to the service report; use `python guest_form_retrieve/retrieve_guest_forms.py` as its start command for guest answers. Collect exported CSVs or use a persistent volume when they must survive an ephemeral container run. Railway cron schedules use UTC.
+The SQL images install ODBC Driver 18. The Member Report image installs Chromium for its shared ZConnect login and runs the daily fetch and SQL load. See the [Member Report deployment instructions](Zenoti/member_report/README.md#deploy-the-daily-job-to-railway).
+
+HyperConnect and form images install Chromium; local browser login uses Chrome. The form image defaults to the service report; use `python guest_form_retrieve/retrieve_guest_forms.py` as its start command for guest answers. Collect exported CSVs or use a persistent volume when they must survive an ephemeral container run. Railway cron schedules use UTC.
 
 ## Verification and troubleshooting
 

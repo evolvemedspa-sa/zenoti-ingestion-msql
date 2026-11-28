@@ -5,8 +5,9 @@ import re
 import sys
 import time
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import po_and_transfers_api as orders, service_log
 else:
     import po_and_transfers_api as orders

@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 LOG_FILENAME = 'po_and_transfer_logs.txt'
@@ -14,14 +15,26 @@ else:
 
 
 class _Tee:
-    def __init__(self, stream, handle):
+    def __init__(self, stream, handle, *, timestamps=False):
         self._stream = stream
         self._handle = handle
+        self._timestamps = timestamps
+        self._at_line_start = True
 
     def write(self, data):
-        written = self._stream.write(data)
-        self._handle.write(data)
-        return written
+        output = data
+        if self._timestamps:
+            parts = []
+            for line in data.splitlines(keepends=True):
+                if self._at_line_start and line not in ('\n', '\r', '\r\n'):
+                    now = datetime.now().astimezone().isoformat(sep=' ', timespec='seconds')
+                    parts.append(f'[{now}] ')
+                parts.append(line)
+                self._at_line_start = line.endswith(('\n', '\r'))
+            output = ''.join(parts)
+        self._stream.write(output)
+        self._handle.write(output)
+        return len(data)
 
     def flush(self):
         self._stream.flush()
@@ -38,7 +51,7 @@ class LogSession:
         self._stdout = stdout
         self._stderr = stderr
 
-    def upload(self):
+    def upload(self, *, credentials_dir=None):
         """Upload to GDRIVE_PARENT_FOLDER without changing the job result."""
         folder_id = os.getenv('GDRIVE_PARENT_FOLDER')
         credentials_json = os.getenv('GDRIVE_CREDENTIALS_JSON')
@@ -53,12 +66,14 @@ class LogSession:
 
         try:
             self._handle.flush()
+            if credentials_dir is not None and credentials_file:
+                credentials_file = str(Path(credentials_dir) / credentials_file)
             upload_file_to_gdrive(
                 str(self.path), folder_id,
                 credentials_json=credentials_json,
                 credentials_file=credentials_file,
             )
-            print(f'  Log      uploaded to Drive: {LOG_FILENAME}', flush=True)
+            print(f'  Log      uploaded to Drive: {self.path.name}', flush=True)
             return True
         except Exception as error:  # best effort: SQL/API outcome remains authoritative
             print(f'  Log      Drive upload failed: {error}', flush=True)
@@ -77,13 +92,13 @@ class LogSession:
         except OSError:
             pass
 
-def start():
-    """Tee stdout and stderr to a temporary po_and_transfer_logs.txt."""
-    folder = Path(tempfile.mkdtemp(prefix='po_transfer_log_'))
-    path = folder / LOG_FILENAME
+def start(filename=LOG_FILENAME, *, timestamps=False):
+    """Tee stdout and stderr to a per-run temporary log."""
+    folder = Path(tempfile.mkdtemp(prefix='zenoti_log_'))
+    path = folder / filename
     handle = path.open('w', encoding='utf-8')
     stdout, stderr = sys.stdout, sys.stderr
     session = LogSession(path, handle, stdout, stderr)
-    sys.stdout = _Tee(stdout, handle)
-    sys.stderr = _Tee(stderr, handle)
+    sys.stdout = _Tee(stdout, handle, timestamps=timestamps)
+    sys.stderr = _Tee(stderr, handle, timestamps=timestamps)
     return session

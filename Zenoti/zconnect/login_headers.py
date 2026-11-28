@@ -52,7 +52,8 @@ try:
             continue
         seen.add(key)
         load_dotenv(_candidate)
-        print(f"Loaded env: {_candidate}")
+        if __name__ == "__main__":
+            print(f"Loaded env: {_candidate}")
 except ImportError:
     pass
 
@@ -110,6 +111,20 @@ def record_failure(req):
     }
 
 
+def fill_login_form(page, username, password):
+    """Enter credentials in the standard Zenoti sign-in form."""
+    page.wait_for_selector(USERNAME_SEL, state="visible", timeout=30000)
+    page.locator(USERNAME_SEL).first.click()
+    page.locator(USERNAME_SEL).first.fill("")
+    page.locator(USERNAME_SEL).first.press_sequentially(username, delay=50)
+    time.sleep(random.uniform(0.5, 1.5))
+
+    page.locator("#Password").click()
+    page.locator("#Password").fill("")
+    page.locator("#Password").press_sequentially(password, delay=50)
+    time.sleep(random.uniform(0.5, 1.5))
+
+
 def login(page):
     """Fill and submit the Zenoti login form. Retries because the login form is
     slow to settle and the submit button starts disabled behind a captcha."""
@@ -119,17 +134,7 @@ def login(page):
         print(f"Login attempt {attempt}/{LOGIN_MAX_ATTEMPTS}...")
         try:
             page.goto(ADMIN_URL, wait_until="domcontentloaded", timeout=60000)
-            page.wait_for_selector(USERNAME_SEL, state="visible", timeout=30000)
-
-            page.locator(USERNAME_SEL).first.click()
-            page.locator(USERNAME_SEL).first.fill("")
-            page.locator(USERNAME_SEL).first.press_sequentially(USERNAME, delay=50)
-            time.sleep(random.uniform(0.5, 1.5))
-
-            page.locator("#Password").click()
-            page.locator("#Password").fill("")
-            page.locator("#Password").press_sequentially(PASSWORD, delay=50)
-            time.sleep(random.uniform(0.5, 1.5))
+            fill_login_form(page, USERNAME, PASSWORD)
             time.sleep(2)
 
             try:
@@ -162,12 +167,10 @@ AUTH_HEADER = "authorization"
 
 
 def _bearer_value(call):
-    """The `Bearer AN:...` value if this call carries one, else None. The header
-    name is matched case-insensitively; the scheme is matched as written, since
-    that is what the API expects to receive back."""
+    """Return a canonical Bearer header regardless of the HTTP scheme's casing."""
     for key, value in call["request_headers"].items():
-        if key.lower() == AUTH_HEADER and value.startswith("Bearer "):
-            return value
+        if key.lower() == AUTH_HEADER and value.lower().startswith("bearer "):
+            return BEARER_PREFIX + value[len(BEARER_PREFIX):]
     return None
 
 
@@ -175,13 +178,13 @@ BEARER_PREFIX = "Bearer "
 TOKEN_PREFIX = "AN:"  # Zenoti admin tokens look like "AN:<account>|..."
 
 
-def token_from_calls(calls):
-    """The bare token (no "Bearer ") from the first call that carries one."""
+def token_from_calls(calls, *, prefix=TOKEN_PREFIX):
+    """Return the first matching bearer. ZConnect expects an AN: token by default."""
     for call in calls:
         value = _bearer_value(call)
         if value:
             token = value[len(BEARER_PREFIX):].strip()
-            if token.startswith(TOKEN_PREFIX):
+            if token and token.startswith(prefix):
                 return token
     return None
 
@@ -256,6 +259,9 @@ def _selftest():
     assert _bearer_value(bearer) == "Bearer AN:x|y"
     # The token is returned bare, without the "Bearer " prefix.
     assert token_from_calls([r, basic, bearer]) == "AN:x|y"
+    report = {"request_headers": {"authorization": "bearer report-token"}}
+    assert token_from_calls([report]) is None
+    assert token_from_calls([report], prefix="") == "report-token"
     assert token_from_calls([{"request_headers": {"Authorization": "Basic abc"}}]) is None
 
     import tempfile
@@ -300,7 +306,6 @@ def capture_token(headed=False, match=DEFAULT_MATCH, user=None, password=None, u
             "args": [
                 "--start-maximized",
                 "--disable-blink-features=AutomationControlled",
-                "--ignore-certificate-errors",
             ],
         }
         if os.getenv("RAILWAY_ENVIRONMENT") is None:
