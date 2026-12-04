@@ -25,11 +25,11 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Only the runtime package and the two operator scripts. Tests, SQL DDL and the
-# local .env are excluded by .dockerignore; DDL is applied to the database
-# separately, before the first run.
+# Only the runtime package. Tests, SQL DDL and the local .env are excluded by
+# .dockerignore; DDL is applied to the database separately, before the first
+# run. The operator scripts (check_ga4_metadata.py, load_csv_to_sql.py) are
+# deliberately not copied: the cron only runs `python -m ga4_ingest`.
 COPY ga4_ingest ./ga4_ingest
-COPY check_ga4_metadata.py load_csv_to_sql.py ./
 
 RUN useradd --create-home --uid 10001 app && chown -R app:app /app
 USER app
