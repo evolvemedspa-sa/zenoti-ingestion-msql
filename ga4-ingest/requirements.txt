@@ -1,0 +1,29 @@
+# Runtime dependencies for the GA4 -> Azure SQL ingestion Function App.
+#
+# NOTE ON pyodbc: it requires the "ODBC Driver 18 for SQL Server" to be present on
+# the host. That driver is NOT available on Azure Functions Linux Consumption, so
+# this app expects either a Windows plan or a custom container image. See README.md.
+
+azure-functions>=1.18.0
+azure-storage-blob>=12.19.0
+google-analytics-data>=0.18.0
+google-auth>=2.30.0
+# Google Drive run-log upload (ga4_ingest/gdrive_helper.py, shared with Zenoti).
+requests>=2.31.0
+google-api-python-client>=2.100.0
+pyodbc>=5.1.0
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+python-dotenv>=1.0.0
+
+# Application Insights / OpenTelemetry. Initialisation is gated on
+# APPLICATIONINSIGHTS_CONNECTION_STRING being set, so the package is safe to
+# install even when telemetry is not configured.
+azure-monitor-opentelemetry>=1.6.0
+
+# Development / test dependencies.
+#
+# The test suite deliberately stubs the GA4 transport, SQL, and blob storage, so
+# none of the runtime dependencies in requirements.txt are needed to run it -
+# only pytest. That is the point: `pytest` works on a clean checkout.
+pytest>=8.0.0

@@ -59,6 +59,7 @@ share/python-wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+.claude/
 MANIFEST
 
 # --- Unrelated to pipeline (run_all.py / sql_helper.py) ---
@@ -86,3 +87,16 @@ Zenoti/stock_inventory-old.py
 Zenoti/service_account.json
 
 Zenoti/dbquery/inventory_table_check.py
+
+# --- GA4 ingestion app (ga4-ingest/) ---
+# local.settings.json holds credentials for local `func start`; .env is already
+# ignored above, as are __pycache__, .pytest_cache and .venv.
+ga4-ingest/local.settings.json
+ga4-ingest/.azurite/
+ga4-ingest/*service-account*.json
+ga4-ingest/ga4-transactioncomplete-*.csv
+ga4-ingest/failed-inserts-*.csv
+# Google doc snapshots for API surfaces this app does not call. The Core
+# Reporting catalogue (API dimensions and metrics.txt) stays tracked.
+ga4-ingest/*-api-schema.md.txt
+ga4-ingest/tests/

@@ -1,0 +1,17 @@
+.gitignore
+.funcignore
+*.pyc
+__pycache__/
+__pycache__/**
+.pytest_cache/
+.venv/
+venv/
+env/
+*.egg-info/
+tests/
+local.settings.json
+.env
+.azurite/
+.vscode/
+.idea/
+*.log

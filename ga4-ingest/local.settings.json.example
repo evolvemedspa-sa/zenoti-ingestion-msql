@@ -1,0 +1,37 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+
+    "GA4_PROPERTY_ID": "000000000",
+    "GA4_SERVICE_ACCOUNT_JSON_FILE_NAME": "ga4-service-account.json",
+    "SECRETS_BLOB_CONTAINER_NAME": "secrets",
+    "BLOB_STORAGE_CONNECTION_STRING": "UseDevelopmentStorage=true",
+
+    "SQL_CONNECTION_STRING": "Server=localhost;Database=PBIDW;Encrypt=True;TrustServerCertificate=True;Authentication=Active Directory Default",
+
+    "GA4_BATCH_SIZE": "5000",
+    "GA4_PAGE_SIZE": "10000",
+    "GA4_EXPORT_BLOB_CONTAINER_NAME": "ga4-transactioncomplete-exports",
+    "FAILURE_BLOB_CONTAINER_NAME": "ga4-transactioncomplete-failures",
+
+    "GA4_PARTITION_DAYS": "1",
+    "GA4_MAX_CONCURRENCY": "8",
+    "GA4_LOOKBACK_DAYS": "1",
+    "GA4_ENABLE_SQL": "true",
+    "GA4_ENABLE_BLOB_EXPORT": "true",
+    "GA4_CHECKPOINT_ENABLED": "true",
+
+    "SQL_EXTENDED_TARGET_TABLE": "GA4TransactionCompleteExtended",
+    "SQL_EXTENDED_STAGING_TABLE": "GA4TransactionCompleteExtended_Stage",
+    "GA4_EXTENDED_DIMENSIONS": "",
+    "GA4_EXTENDED_METRICS": "",
+    "GA4_EXTENDED_COLUMN_MAP": "",
+
+    "START_DATE": "",
+    "END_DATE": "",
+
+    "APPLICATIONINSIGHTS_CONNECTION_STRING": ""
+  }
+}

@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Put the project root on sys.path so `import ga4_ingest` works without an install.
+pythonpath = ["."]
+addopts = "-q --strict-markers"
