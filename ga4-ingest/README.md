@@ -406,9 +406,9 @@ cron; the pipeline, settings and exit codes are unchanged.
 | Field | Value |
 |---|---|
 | Source | this repository, deployment branch |
-| Root Directory | `ga4-ingest` — required; the Dockerfile's `COPY` paths assume it |
+| Root Directory | *blank* — repository root, same as the other services |
 | Builder | Dockerfile |
-| Dockerfile path | `Dockerfile` |
+| Dockerfile path | `ga4-ingest/Dockerfile` |
 | Start Command | `python -m ga4_ingest` (or blank — image `CMD`) |
 | Cron Schedule | `30 9 * * *` (UTC; loads T-1 only) |
 | Restart policy | `Never` — the cron job is meant to exit |

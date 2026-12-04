@@ -1,0 +1,20 @@
+# Build context is the repository root for every Dockerfile in this repo.
+# Keep credentials, local environments and caches out of the context.
+.git/
+.github/
+.venv/
+venv/
+.env
+.env.*
+**/local.settings.json
+**/*service-account*.json
+**/*.pem
+**/*.key
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+Zenoti/logs/
+Zenoti/dbquery/
+Zenoti/PO_Transfer/data/
+Zenoti/PO_Transfer/logs/
+Zenoti/sample csv/
