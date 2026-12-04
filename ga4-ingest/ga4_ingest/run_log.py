@@ -60,12 +60,18 @@ _state = _State()
 
 
 def configured() -> bool:
-    """True when Drive is set up at all — the same check Zenoti's service_log makes."""
+    """True when Drive is set up: a folder plus some usable credential.
+
+    ``GDRIVE_CREDENTIALS_FILE`` is checked as *set*, not with the helper's
+    ``service_account.json`` default — otherwise an unset variable would read as
+    configured and the upload would fail looking for a file that is not there.
+    """
     return bool(
         os.getenv("GDRIVE_PARENT_FOLDER")
         and (
             os.getenv("GDRIVE_CREDENTIALS_JSON")
-            or os.getenv("GDRIVE_CREDENTIALS_FILE", "service_account.json")
+            or os.getenv("GDRIVE_CREDENTIALS_FILE")
+            or os.getenv("GOOGLE_TOKEN_JSON")
         )
     )
 
@@ -126,14 +132,22 @@ def finish(path: Path | None) -> str | None:
         return None
 
     try:
-        from .gdrive_helper import upload_file_to_gdrive
+        from .gdrive_helper import _upload_via_oauth, upload_file_to_gdrive
 
-        upload_file_to_gdrive(
-            str(path),
-            os.getenv("GDRIVE_PARENT_FOLDER"),
-            credentials_json=os.getenv("GDRIVE_CREDENTIALS_JSON"),
-            credentials_file=os.getenv("GDRIVE_CREDENTIALS_FILE", "service_account.json"),
-        )
+        folder = os.getenv("GDRIVE_PARENT_FOLDER")
+        credentials_json = os.getenv("GDRIVE_CREDENTIALS_JSON")
+        credentials_file = os.getenv("GDRIVE_CREDENTIALS_FILE")
+
+        if credentials_json or credentials_file:
+            upload_file_to_gdrive(
+                str(path),
+                folder,
+                credentials_json=credentials_json,
+                credentials_file=credentials_file,
+            )
+        elif not _upload_via_oauth(str(path), folder):
+            raise RuntimeError("GOOGLE_TOKEN_JSON is not set or the OAuth upload failed")
+
         print(f"Log uploaded: {path.name}")
         return str(path)
     except Exception as exc:  # noqa: BLE001 - best-effort by design
@@ -150,6 +164,7 @@ def _demo() -> None:
             "GDRIVE_PARENT_FOLDER",
             "GDRIVE_CREDENTIALS_JSON",
             "GDRIVE_CREDENTIALS_FILE",
+            "GOOGLE_TOKEN_JSON",
             "LOG_DIR",
         )
     }
