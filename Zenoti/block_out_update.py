@@ -1,6 +1,5 @@
 import os
 import pandas as pd
-import numpy as np
 import pyodbc
 import uuid
 from dotenv import load_dotenv
@@ -94,7 +93,7 @@ def convert_status(status_str):
 df["status"] = df["Schedule Status"].apply(convert_status)
 
 # 4. Convert Date format
-df['Date'] = pd.to_datetime(df['Date']).dt.strftime('%m/%d/%Y')
+df['Date'] = pd.to_datetime(df['Date']).dt.strftime('%Y-%m-%d')
 
 # 5. Convert hour columns from HH:MM string to float
 def convert_hours_to_float(time_str):
@@ -119,7 +118,7 @@ def convert_minutes_to_hours_decimal(minutes_str):
 
 df['Scheduled Hours'] = df['Scheduled Hours'].apply(convert_hours_to_float)
 df['Booked Hours'] = df['Booked Hours'].apply(convert_hours_to_float)
-df['Block Out Hours Paid'] = df['Block Out Hours Paid'].apply(convert_minutes_to_hours_decimal)
+df['Block Out Hours Paid'] = df['Block Out Hours Paid'].map(convert_minutes_to_hours_decimal)
 
 def format_float_to_hhmm(hour_float):
     """Converts a float representing hours to an 'HH:MM' string format."""
@@ -129,160 +128,136 @@ def format_float_to_hhmm(hour_float):
     return f"{hours:02d}:{minutes:02d}"
 
 
-
 # ==================================
 # Update Database
 # ==================================
-
 updated_rows = 0
 inserted_rows = 0
-failed_rows = 0
+deleted_rows = 0
+
+min_date = pd.to_datetime(df['Date'], format='%Y-%m-%d').min().strftime('%Y-%m-%d')
+max_date = pd.to_datetime(df['Date'], format='%Y-%m-%d').max().strftime('%Y-%m-%d')
+csv_keys = set(
+    (row["Date"], row["Employee Name"], row["Work Center"])
+    for _, row in df.iterrows()
+)
+
+insert_columns = [
+    "schedule_id", "date", "employee_name", "job_name", "status", "center_name",
+    "start_time", "end_time", "scheduled_hours", "booked_hours",
+    "block_out_hours_paid"
+]
+insert_sql = (
+    f"INSERT INTO {TABLE} ([{'], ['.join(insert_columns)}]) "
+    f"VALUES ({', '.join(['?'] * len(insert_columns))})"
+)
 
 try:
     with pyodbc.connect(conn_str) as conn:
         cursor = conn.cursor()
+        # One prepared statement per batch instead of one round trip per row.
+        cursor.fast_executemany = True
         log("Connect", "Connected to Evolve Med Spa Server")
-        for index, row in df.iterrows():
-            # Define the values for the WHERE clause from the CSV row
-            where_conditions = {
-                "date": row["Date"],
-                "employee_name": row["Employee Name"],
-                "center_name": row["Work Center"],
-            }
 
-            # Values to update
-            update_value = row["Block Out Hours Paid"]
-            csv_job_name = row["Job"]
-            scheduled_hours_value = format_float_to_hhmm(row["Scheduled Hours"])
-            booked_hours_value = format_float_to_hhmm(row["Booked Hours"])
-
-            # Construct key-match WHERE clause (date, employee, center)
-            key_where_parts = []
-            key_params = []
-            for col, val in where_conditions.items():
-                if pd.isna(val) or val == '':
-                    key_where_parts.append(f"[{col}] IS NULL")
-                else:
-                    key_where_parts.append(f"[{col}] = ?")
-                    key_params.append(val)
-
-            key_where_clause = " AND ".join(key_where_parts)
-
-            try:
-                check_sql = f"SELECT TOP 1 [block_out_hours_paid], [job_name], [scheduled_hours], [booked_hours] FROM {TABLE} WHERE {key_where_clause}"
-
-                cursor.execute(check_sql, key_params)
-                existing_row = cursor.fetchone()
-
-                if existing_row is not None:
-                    current_paid, current_job, current_scheduled_hours, current_booked_hours = existing_row
-                    set_parts = []
-                    set_params = []
-
-                    if (pd.isna(current_paid) or current_paid in [None, ""]) and not (pd.isna(update_value) or update_value in [None, ""]):
-                        set_parts.append("[block_out_hours_paid] = ?")
-                        set_params.append(update_value)
-
-                    if (pd.isna(current_job) or (isinstance(current_job, str) and current_job.strip() == "")) and not (pd.isna(csv_job_name) or (isinstance(csv_job_name, str) and csv_job_name.strip() == "")):
-                        set_parts.append("[job_name] = ?")
-                        set_params.append(csv_job_name)
-
-                    if not (pd.isna(scheduled_hours_value) or (isinstance(scheduled_hours_value, str) and scheduled_hours_value.strip() == "")):
-                        set_parts.append("[scheduled_hours] = ?")
-                        set_params.append(scheduled_hours_value)
-
-                    if not (pd.isna(booked_hours_value) or (isinstance(booked_hours_value, str) and booked_hours_value.strip() == "")):
-                        set_parts.append("[booked_hours] = ?")
-                        set_params.append(booked_hours_value)
-
-                    if set_parts:
-                        update_sql = f"UPDATE {TABLE} SET {', '.join(set_parts)} WHERE {key_where_clause}"
-                        update_params = set_params + key_params
-
-                        cursor.execute(update_sql, update_params)
-                        if cursor.rowcount > 0:
-                            updated_rows += cursor.rowcount
-                else:
-                    try:
-                        insert_columns = [
-                            "schedule_id", "date", "employee_name", "job_name", "status", "center_name",
-                            "start_time", "end_time", "scheduled_hours", "booked_hours",
-                            "block_out_hours_paid"
-                        ]
-
-                        insert_values = [
-                            f"{str(uuid.uuid4())}esg",
-                            row["Date"],
-                            row["Employee Name"],
-                            row["Job"],
-                            row["status"],
-                            row["Work Center"],
-                            row["start_time"],
-                            row["end_time"],
-                            format_float_to_hhmm(row["Scheduled Hours"]),
-                            format_float_to_hhmm(row["Booked Hours"]),
-                            row["Block Out Hours Paid"]
-                        ]
-
-                        placeholders = ", ".join(["?"] * len(insert_columns))
-                        insert_sql = f"INSERT INTO {TABLE} ([{'], ['.join(insert_columns)}]) VALUES ({placeholders})"
-
-                        cursor.execute(insert_sql, insert_values)
-                        inserted_rows += cursor.rowcount
-
-                    except pyodbc.Error as insert_ex:
-                        failed_rows += 1
-                        if failed_rows <= 3:
-                            print(f"Error inserting row {index}: {insert_ex}")
-            except pyodbc.Error as ex:
-                failed_rows += 1
-                if failed_rows <= 3:
-                    print(f"Database error for row {index}: {ex.args[0]}")
-
-        # ==================================
-        # Delete orphan DB records not in CSV (within CSV date range)
-        # ==================================
-        deleted_rows = 0
-
-        min_date = pd.to_datetime(df['Date'], format='%m/%d/%Y').min().strftime('%m/%d/%Y')
-        max_date = pd.to_datetime(df['Date'], format='%m/%d/%Y').max().strftime('%m/%d/%Y')
-        csv_keys = set(
-            (row["Date"], row["Employee Name"], row["Work Center"])
-            for _, row in df.iterrows()
+        # Read the covered window once; used for both upserts and orphan cleanup.
+        cursor.execute(
+            f"SELECT [date], [employee_name], [center_name], [schedule_id], "
+            f"[block_out_hours_paid], [job_name], [scheduled_hours], [booked_hours] "
+            f"FROM {TABLE} WHERE [date] >= ? AND [date] <= ?",
+            [min_date, max_date],
         )
-
-        fetch_sql = f"SELECT [date], [employee_name], [center_name], [schedule_id] FROM {TABLE} WHERE [date] >= ? AND [date] <= ?"
-        cursor.execute(fetch_sql, [min_date, max_date])
         db_rows = cursor.fetchall()
 
+        existing = {}
+        db_keys = []
         for db_row in db_rows:
-            db_date_raw, db_employee, db_center, db_schedule_id = db_row
-
+            db_date_raw, db_employee, db_center, db_schedule_id, current_paid, \
+                current_job, current_scheduled, current_booked = db_row
             if isinstance(db_date_raw, datetime):
-                db_date = db_date_raw.strftime('%m/%d/%Y')
+                db_date = db_date_raw.strftime('%Y-%m-%d')
             else:
-                db_date = pd.to_datetime(str(db_date_raw)).strftime('%m/%d/%Y')
+                db_date = pd.to_datetime(str(db_date_raw)).strftime('%Y-%m-%d')
+            key = (db_date, db_employee, db_center)
+            db_keys.append((key, db_schedule_id))
+            existing.setdefault(key, (current_paid, current_job,
+                                      current_scheduled, current_booked))
 
-            db_key = (db_date, db_employee, db_center)
+        inserts = []
+        updates = {}
+        for _, row in df.iterrows():
+            key = (row["Date"], row["Employee Name"], row["Work Center"])
+            paid_value = row["Block Out Hours Paid"]
+            job_value = row["Job"]
+            scheduled_value = format_float_to_hhmm(row["Scheduled Hours"])
+            booked_value = format_float_to_hhmm(row["Booked Hours"])
 
-            if db_key not in csv_keys:
-                try:
-                    delete_sql = f"DELETE FROM {TABLE} WHERE [schedule_id] = ?"
-                    cursor.execute(delete_sql, [db_schedule_id])
-                    deleted_rows += cursor.rowcount
-                except pyodbc.Error as del_ex:
-                    failed_rows += 1
-                    if failed_rows <= 3:
-                        print(f"Error deleting orphan (schedule_id: {db_schedule_id}): {del_ex}")
+            if key in existing:
+                current_paid, current_job, current_scheduled, current_booked = existing[key]
+                set_parts = []
+                set_params = []
 
-        if updated_rows > 0 or inserted_rows > 0 or deleted_rows > 0:
-            conn.commit()
+                if (pd.isna(current_paid) or current_paid in [None, ""]) and not (pd.isna(paid_value) or paid_value in [None, ""]):
+                    set_parts.append("[block_out_hours_paid] = ?")
+                    set_params.append(str(paid_value))
+
+                if (pd.isna(current_job) or (isinstance(current_job, str) and current_job.strip() == "")) and not (pd.isna(job_value) or (isinstance(job_value, str) and job_value.strip() == "")):
+                    set_parts.append("[job_name] = ?")
+                    set_params.append(job_value)
+
+                if not (pd.isna(scheduled_value) or (isinstance(scheduled_value, str) and scheduled_value.strip() == "")):
+                    set_parts.append("[scheduled_hours] = ?")
+                    set_params.append(scheduled_value)
+
+                if not (pd.isna(booked_value) or (isinstance(booked_value, str) and booked_value.strip() == "")):
+                    set_parts.append("[booked_hours] = ?")
+                    set_params.append(booked_value)
+
+                if set_parts:
+                    key_parts = []
+                    key_params = []
+                    for column, value in zip(("date", "employee_name", "center_name"), key):
+                        if pd.isna(value) or value == '':
+                            key_parts.append(f"[{column}] IS NULL")
+                        else:
+                            key_parts.append(f"[{column}] = ?")
+                            key_params.append(value)
+                    signature = (", ".join(set_parts), " AND ".join(key_parts))
+                    updates.setdefault(signature, []).append(set_params + key_params)
+            else:
+                inserts.append([
+                    f"{str(uuid.uuid4())}esg",
+                    row["Date"],
+                    row["Employee Name"],
+                    row["Job"],
+                    row["status"],
+                    row["Work Center"],
+                    row["start_time"],
+                    row["end_time"],
+                    scheduled_value,
+                    booked_value,
+                    str(paid_value),
+                ])
+
+        if inserts:
+            cursor.executemany(insert_sql, inserts)
+        for (set_sql, key_where), params in updates.items():
+            cursor.executemany(f"UPDATE {TABLE} SET {set_sql} WHERE {key_where}", params)
+
+        # Delete orphan DB records not in CSV (within CSV date range).
+        orphan_ids = [(schedule_id,) for key, schedule_id in db_keys if key not in csv_keys]
+        if orphan_ids:
+            cursor.executemany(f"DELETE FROM {TABLE} WHERE [schedule_id] = ?", orphan_ids)
+
+        conn.commit()
+        inserted_rows = len(inserts)
+        updated_rows = sum(len(params) for params in updates.values())
+        deleted_rows = len(orphan_ids)
 
         log("Insert", f"Updated: {updated_rows:,} | Inserted: {inserted_rows:,} | Deleted: {deleted_rows:,}")
-        log("Failed", f"{failed_rows} rows")
+        log("Failed", "0 rows")
         log("Done")
 
 except pyodbc.Error as ex:
-    sqlstate = ex.args[0]
-    print(f"Database connection failed: {sqlstate}")
-    print(f"Rows committed before failure — updated: {updated_rows}, inserted: {inserted_rows}, deleted: {deleted_rows if 'deleted_rows' in dir() else 'N/A'}, failed: {failed_rows}")
+    sqlstate = ex.args[0] if ex.args else "?"
+    print(f"Database update failed (SQLSTATE {sqlstate}); transaction rolled back.")
+    raise
