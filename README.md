@@ -8,7 +8,7 @@ Open [Documentation.html](Documentation.html) for the standalone guide with work
 
 | Workflow | Entry point | Result |
 | --- | --- | --- |
-| Main ingestion | [`Zenoti/run_all.py`](Zenoti/run_all.py) | 15 ordered report and SQL steps |
+| Main ingestion | [`Zenoti/run_all.py`](Zenoti/run_all.py) | 17 ordered report and SQL steps |
 | HyperConnect | [`Zenoti/zconnect/sync_hc.py`](Zenoti/zconnect/sync_hc.py) | Three enabled communication reports and SQL loads |
 | PO / Transfer | [`Zenoti/PO_Transfer/run_all.py`](Zenoti/PO_Transfer/run_all.py) | Order summary plus purchase and transfer product details |
 | Service forms | [`Zenoti/guest_form_retrieve/service_forms.py`](Zenoti/guest_form_retrieve/service_forms.py) | Forms Review CSV |
@@ -64,6 +64,8 @@ Configure `Zenoti/.env`; process environment variables take precedence. The PO s
 | 13 | [`Zenoti/update_zenoti_cohort.py`](Zenoti/update_zenoti_cohort.py) | Refresh the customer-spend source legs after the cash load. |
 | 14 | [`Zenoti/stock_inventory.py`](Zenoti/stock_inventory.py) | Append stock snapshots and derive the inventory date from each filename. |
 | 15 | [`Zenoti/get_guest_birthday_v3.py`](Zenoti/get_guest_birthday_v3.py) | Fetch guests selected by creation date, confirm missing birthdays, and refresh fetched SQL guest keys. |
+| 16 | [`Zenoti/appointments_upcoming.py`](Zenoti/appointments_upcoming.py) | Wipe and reload the next-7-days appointment snapshot from Google Drive. |
+| 17 | [`Zenoti/attendance_upcoming.py`](Zenoti/attendance_upcoming.py) | Wipe and reload the next-7-days attendance snapshot from Google Drive. |
 
 `sql_helper.py` commits cleanup of recognized CSV windows before the report imports. Subsequent steps commit independently, so the runner is not one transaction. Earlier changes remain applied after a later failure. Some loaders skip missing input; review their output even when the runner completes.
 

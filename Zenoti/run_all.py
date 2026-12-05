@@ -33,6 +33,10 @@ SCRIPTS = [
     # This fetches the rolling birthday window and refreshes those guest keys in
     # SQL. Run it after the other database loads.
     "get_guest_birthday_v3.py",
+    # Upcoming snapshots wipe and reload their own tables from separate Drive
+    # folders. They feed nothing else in this run, so they come last.
+    "appointments_upcoming.py",
+    "attendance_upcoming.py",
 ]
 # The separate PO_Transfer/run_all.py Railway service runs the order summary
 # and both purchase/transfer product-detail loaders.
