@@ -8,36 +8,35 @@ from dotenv import load_dotenv
 dotenv_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 load_dotenv(dotenv_path)
 
-SCRIPTS = [
-    "sql_helper.py",
-    "appointments.py",
-    "block_out_update.py",
-    "cost_of_goods.py",
-    "cash.py",
-    "memberships.py",
-    "employee_sales.py",
-    "feedback_report.py",
-    "stock_ledger.py",
-    "business_kpi_v3.py",
-    "fb_ads.py",
-    "google_ads.py",
+SCRIPTS = {
+    "sql_helper.py": "Report date cleanup",
+    "appointments.py": "Appointments ingestion",
+    "block_out_update.py": "Blockout and attendance",
+    "cost_of_goods.py": "Cost of goods ingestion",
+    "cash.py": "Cash ingestion",
+    "memberships.py": "Membership ingestion",
+    "employee_sales.py": "Employee sales ingestion",
+    "feedback_report.py": "Feedback report ingestion",
+    "stock_ledger.py": "Stock ledger ingestion",
+    "business_kpi_v3.py": "Business KPI ingestion",
+    "fb_google_ads_ingestion.py": "Facebook and Google Ads ingestion",
     # update_zenoti_cohort.py rebuilds the dashboard's customer-spend rollup from
     # the bronze tables, so it runs after the loads that feed it (cash.py provides
     # its ZEN leg; the SQ and BLVD legs read closed historical windows that no
     # pipeline step writes). Server-side INSERT..SELECT, one transaction -- a
     # failure rolls back and leaves the table as it was.
-    "update_zenoti_cohort.py",
+    "update_zenoti_cohort.py": "Customer spend cohort refresh",
     # stock_inventory.py runs late: it appends a full stock snapshot and is the
     # slowest step, so a failure here should not hold up the other loads.
-    "stock_inventory.py",
+    "stock_inventory.py": "Stock inventory ingestion",
     # This fetches the rolling birthday window and refreshes those guest keys in
     # SQL. Run it after the other database loads.
-    "get_guest_birthday_v3.py",
+    "get_guest_birthday_v3.py": "Guest birthday ingestion",
     # Upcoming snapshots wipe and reload their own tables from separate Drive
     # folders. They feed nothing else in this run, so they come last.
-    "appointments_upcoming.py",
-    "attendance_upcoming.py",
-]
+    "appointments_upcoming.py": "Upcoming appointments ingestion",
+    "attendance_upcoming.py": "Upcoming attendance ingestion",
+}
 # The separate PO_Transfer/run_all.py Railway service runs the order summary
 # and both purchase/transfer product-detail loaders.
 
@@ -50,7 +49,7 @@ log_filename = f"sql_ingestion_logs_{timestamp}.txt"
 log_path = os.path.join(log_dir, log_filename)
 
 start_time = datetime.now()
-all_passed = True
+step_statuses = dict.fromkeys(SCRIPTS, "Skipped")
 failed_script = None
 
 
@@ -75,13 +74,19 @@ for script in SCRIPTS:
 
     script_start = datetime.now()
 
-    result = subprocess.run(
-        [sys.executable, path],
-        cwd=script_dir,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, path],
+            cwd=script_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    except OSError as error:
+        log(f"[FAILED] {script} could not start. {error}")
+        step_statuses[script] = "Failed"
+        failed_script = script
+        break
 
     if result.stdout:
         log_raw(result.stdout)
@@ -92,18 +97,23 @@ for script in SCRIPTS:
 
     if result.returncode != 0:
         log(f"[FAILED] {script} (exit code {result.returncode}, {elapsed:.1f}s)")
-        all_passed = False
+        step_statuses[script] = "Failed"
         failed_script = script
         break
-    else:
-        log(f"[DONE] {script} ({elapsed:.1f}s)")
+
+    step_statuses[script] = "Success"
+    log(f"[DONE] {script} ({elapsed:.1f}s)")
 
 total_elapsed = (datetime.now() - start_time).total_seconds()
 
-if all_passed:
+if failed_script is None:
     log(f"Pipeline complete. Total time: {total_elapsed:.1f}s")
 else:
     log(f"Pipeline stopped at {failed_script}. Total time: {total_elapsed:.1f}s")
+
+log("Ingestion status summary")
+for number, (script, label) in enumerate(SCRIPTS.items(), start=1):
+    log(f"{number}. {label} - {step_statuses[script]}")
 
 # Upload log to Google Drive
 parent_folder = os.getenv("GDRIVE_PARENT_FOLDER")
@@ -127,5 +137,5 @@ if parent_folder and (credentials_json or credentials_file):
 else:
     log("GDRIVE_PARENT_FOLDER not set, skipping log upload.")
 
-if not all_passed:
+if failed_script is not None:
     sys.exit(1)
