@@ -27,9 +27,9 @@ import argparse
 import collections
 import datetime
 import os
-import sys
 
 import _client as zc
+from _report_cli import run_report
 
 PATH = "/features/v1/hcreports/call_logs"
 PAGE_SIZE_MAX = 200  # the API caps page_size here; larger values silently clamp
@@ -257,7 +257,4 @@ def _self_check():
 
 if __name__ == "__main__":
     _self_check()
-    try:
-        main()
-    except zc.ZConnectError as exc:
-        sys.exit(f"error: {exc}")
+    run_report(main)

@@ -138,14 +138,14 @@ def login(page):
             time.sleep(2)
 
             try:
-                page.locator("#btnLogin").click(timeout=10000)
+                page.locator("#btnLogin").click(timeout=30000)
             except Exception:
                 print("  Button disabled (captcha pending). Forcing submit via JS...")
                 page.evaluate("document.getElementById('btnLogin').removeAttribute('disabled')")
                 page.evaluate("document.getElementById('btnLogin').click()")
             print("  Submitted.")
 
-            page.wait_for_url("**/Admin/**", timeout=30000)
+            page.wait_for_url("**/Admin/**", timeout=180000)
             print("  Login successful.")
             return
         except Exception as e:

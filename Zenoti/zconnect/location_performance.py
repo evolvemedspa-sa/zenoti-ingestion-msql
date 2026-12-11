@@ -33,9 +33,9 @@ Both take ISO dates and ignore center_ids -- they are org-wide by definition.
 import argparse
 import datetime
 import os
-import sys
 
 import _client as zc
+from _report_cli import run_report
 
 PATH = "/dashboard/fetch_centers_performance"
 ORG_PATH = "/dashboard/fetch_org_performance"
@@ -200,6 +200,11 @@ def main():
         rows.extend(day_rows)
         print(f"  {day}  {len(day_rows):>3} center(s)")
 
+    # Finish all requested API calls before publishing CSVs so a 401 on an
+    # optional report cannot leave files from the failed attempt.
+    org_rows = fetch_org(start_date, end_date) if args.org else []
+    series_rows = fetch_timeseries(start_date, end_date) if args.timeseries else []
+
     path = args.csv or f"hc_location_performance_{start_date}_{end_date}.csv"
     if zc.write_csv(rows, zc.columns_of(rows), path):
         print(f"  wrote   {len(rows)} center-day row(s)  {start_date} .. {end_date}  -> {os.path.basename(path)}")
@@ -207,13 +212,11 @@ def main():
         print(f"  wrote   nothing: no location performance between {start_date} and {end_date}")
 
     if args.org:
-        org_rows = fetch_org(start_date, end_date)
         org_path = f"hc_org_performance_{start_date}_{end_date}.csv"
         if zc.write_csv(org_rows, zc.columns_of(org_rows), org_path):
             print(f"  wrote   {len(org_rows)} org metric(s)  -> {os.path.basename(org_path)}")
 
     if args.timeseries:
-        series_rows = fetch_timeseries(start_date, end_date)
         series_path = f"hc_call_volume_timeseries_{start_date}_{end_date}.csv"
         if zc.write_csv(series_rows, zc.columns_of(series_rows), series_path):
             print(f"  wrote   {len(series_rows)} day(s)  -> {os.path.basename(series_path)}")
@@ -240,7 +243,4 @@ if __name__ == "__main__":
     # Every row of a day's pull carries that day, in both date columns.
     stamped = _stamp([{"center_id": "c1"}, {"center_id": "c2"}], "2026-10-14")
     assert all((r["start_date"], r["end_date"]) == ("2026-10-14", "2026-10-14") for r in stamped), stamped
-    try:
-        main()
-    except zc.ZConnectError as exc:
-        sys.exit(f"error: {exc}")
+    run_report(main)

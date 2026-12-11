@@ -57,9 +57,9 @@ would load NULL.
 import argparse
 import math
 import os
-import sys
 
 import _client as zc
+from _report_cli import run_report
 
 PATH = "/dashboard/fetch_all_agent_data"
 MAX_ANSWER_TIME_SECONDS = 24 * 60 * 60
@@ -274,7 +274,4 @@ if __name__ == "__main__":
     assert (body["start_date"], body["end_date"]) == (20261003, 20261005), body
 
     assert zc.hc_yyyymmdd("2026-10-01") == 20261001
-    try:
-        main()
-    except zc.ZConnectError as exc:
-        sys.exit(f"error: {exc}")
+    run_report(main)

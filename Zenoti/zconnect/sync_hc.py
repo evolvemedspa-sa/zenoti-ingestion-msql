@@ -16,6 +16,8 @@ Steps
      variables that are already set, so a stale HC_TOKEN in .env cannot win.
      get_events.py uses ZENOTI_API_KEY instead; --only events skips browser login.
   3. Every report in SCRIPTS runs, one after another, each as its own process.
+     If HyperConnect rejects the token, the runner logs in again and retries
+     that pull once. Subsequent pulls use the refreshed token.
      One failing does not stop the rest unless --stop-on-error is given.
   4. The reports that have an Azure SQL table (INGEST) are then loaded into it by
      import_hc_report.py in hc_sql_helper/, except get_events.py's review CSV, which
@@ -36,7 +38,7 @@ Steps
     python sync_hc.py --only events --no-ingest                  # review CSV in output/
     python sync_hc.py --no-ingest                                # pull only
     python sync_hc.py --headed                                   # watch the login
-    python sync_hc.py --token "AN:evolvemedspa|..."              # skip the browser login
+    python sync_hc.py --token "AN:evolvemedspa|..."              # start with a supplied token
     python sync_hc.py --selftest
 
 The schedule is set here rather than in the report scripts: with no dates given
@@ -88,6 +90,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import service_log  # noqa: E402  (importable only once _ROOT is on the path)
+from zconnect._report_cli import HC_TOKEN_REJECTED_EXIT  # noqa: E402
 from zconnect.get_events import COLUMNS as REVIEW_COLUMNS  # noqa: E402
 
 
@@ -160,11 +163,11 @@ def build_command(name, start_date=None, end_date=None, center_id=None,
     return cmd
 
 
-def get_token(args):
-    """--token or an HC_TOKEN already in the environment wins; otherwise log in."""
-    if args.token:
+def get_token(args, *, refresh=False):
+    """Use a supplied token for the first pull or capture one through Playwright."""
+    if args.token and not refresh:
         return args.token.removeprefix("Bearer ").strip()
-    import login_headers  # imported lazily: needs playwright, --token does not
+    import login_headers  # imported lazily so a valid --token needs no browser
 
     return login_headers.capture_token(
         headed=args.headed, user=args.user, password=args.password
@@ -213,6 +216,10 @@ def requested_window(args, today=None):
 def _status(code):
     """One vocabulary for every child, so the summary column lines up and a
     failure is greppable rather than a sentence."""
+    if code is None:
+        return "missing"
+    if code == HC_TOKEN_REJECTED_EXIT:
+        return "FAILED (HC_TOKEN rejected)"
     return "ok" if code == 0 else f"FAILED (exit {code})"
 
 
@@ -248,12 +255,12 @@ def _run_logged(cmd, env=None, prefix="          "):
 
 
 def run_script(name, token, csv_path=None, **options):
-    """Run one script, supplying HC_TOKEN when needed. Returns (status, seconds)."""
+    """Run a pull with HC_TOKEN when needed. Return its exit code and duration."""
     cmd = build_command(name, **options)
     path = cmd[1]
     if not os.path.exists(path):
         print(f"  pull    SKIPPED, {os.path.basename(path)} not found in this folder")
-        return "missing", 0.0
+        return None, 0.0
 
     # Appended last so it beats a --csv that arrived via `--` passthrough:
     # argparse keeps the final occurrence, and sync_hc owns where the hand-off
@@ -267,9 +274,30 @@ def run_script(name, token, csv_path=None, **options):
     started = time.time()
     code = _run_logged(cmd, env=env)
     elapsed = time.time() - started
-    status = _status(code)
-    print(f"  pull    {status}  {elapsed:.1f}s")
-    return status, elapsed
+    print(f"  pull    {_status(code)}  {elapsed:.1f}s")
+    return code, elapsed
+
+
+def pull_report(name, token, args, csv_path=None, **options):
+    """Retry a rejected HyperConnect pull once and return the latest token."""
+    code, elapsed = run_script(name, token, csv_path=csv_path, **options)
+    if code != HC_TOKEN_REJECTED_EXIT or name in API_KEY_SCRIPTS:
+        return _status(code), elapsed, token
+
+    started = time.monotonic()
+    print("  login   HyperConnect rejected the token (401). Signing in again.")
+    try:
+        token = get_token(args, refresh=True)
+    except (Exception, SystemExit) as exc:
+        print(f"  login   FAILED to refresh the HyperConnect token. {exc}")
+    else:
+        if csv_path:
+            # The retry owns a fresh SQL hand-off, even if the first pull
+            # wrote a file before its last request got a 401.
+            Path(csv_path).unlink(missing_ok=True)
+        print(f"  pull    Retrying {name} with the refreshed token")
+        code, _ = run_script(name, token, csv_path=csv_path, **options)
+    return _status(code), elapsed + time.monotonic() - started, token
 
 
 def qualified_review_table(value: str) -> tuple[str, str, str]:
@@ -775,7 +803,7 @@ def parse_args(argv=None):
     parser.add_argument("--no-ingest", dest="ingest", action="store_false",
                         help="skip SQL loads; leave report CSVs here and review CSVs in output/")
     parser.add_argument("--token", default=None,
-                        help="use this token (with or without 'Bearer ') instead of logging in")
+                        help="initial bearer token (with or without 'Bearer '). Log in if rejected")
     parser.add_argument("--headed", action="store_true", help="show the login browser")
     parser.add_argument("--user", default=None, help="login username, if not in .env")
     parser.add_argument("--password", default=None, help="login password, if not in .env")
@@ -832,8 +860,8 @@ def run(args):
     for name in selected:
         print(f"\n  {name}")
         csv_path = os.path.join(scratch, f"{name}.csv") if scratch and should_ingest(name) else None
-        status, elapsed = run_script(
-            name, token, csv_path=csv_path,
+        status, elapsed, token = pull_report(
+            name, token, args, csv_path=csv_path,
             start_date=start_date, end_date=end_date, center_id=args.center_id,
             hc_extras=args.hc_extras, passthrough=args.passthrough,
         )

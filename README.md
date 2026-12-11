@@ -87,7 +87,9 @@ The enabled reports are:
 | [`Zenoti/zconnect/location_performance.py`](Zenoti/zconnect/location_performance.py) | Center / day | `center_id + start_date + end_date` |
 | [`Zenoti/zconnect/call_logs.py`](Zenoti/zconnect/call_logs.py) | Individual call | `call_id` |
 
-The runner captures one bearer token and passes `HC_TOKEN` to its children in memory. The default range is seven completed days ending yesterday; `--lookback 1` selects yesterday. Explicit `--start-date` / `--end-date` flags override the rolling range. The default Railway runner clock is UTC.
+The runner passes the dashboard bearer token to its children in memory as `HC_TOKEN`. Use `--token` to supply the initial token. On a HyperConnect HTTP 401, the runner logs in again, retries that pull once, and uses the refreshed token for subsequent reports.
+
+The default range is seven completed days ending yesterday. `--lookback 1` selects yesterday. Explicit `--start-date` / `--end-date` flags override the rolling range. The default Railway runner clock is UTC.
 
 SQL loads delete and insert only the incoming business keys in one transaction. Keys absent from the pull remain. Successful loads remove their temporary CSV; failed loads keep the CSV in `Zenoti/zconnect/`. `--no-ingest` keeps all report CSVs. Use `--only`, `--skip`, `--stop-on-error` or `--hc-extras` for the enabled reports.
 

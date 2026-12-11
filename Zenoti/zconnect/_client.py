@@ -74,6 +74,11 @@ class ZConnectError(RuntimeError):
     """Raised when the API returns an `error` body, whatever the HTTP status."""
 
 
+class HCTokenRejectedError(ZConnectError):
+    def __init__(self):
+        super().__init__("HC_TOKEN rejected (401) -- obtain a fresh dashboard token")
+
+
 # Center IDs are UUIDs; anything else a caller passes is treated as a code.
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
@@ -396,6 +401,9 @@ def hc_post(path, body):
     if response is None:
         raise ZConnectError("ZENOTI_MAX_RETRIES must be zero or positive.")
 
+    if response.status_code == 401:
+        raise HCTokenRejectedError()
+
     try:
         payload = response.json()
     except ValueError:
@@ -403,14 +411,14 @@ def hc_post(path, body):
 
     if response.status_code == 200:
         # A 200 body can still carry the failure (see _hc_body_error).
+        if isinstance(payload, dict) and payload.get("statusCode") == 401:
+            raise HCTokenRejectedError()
         body_error = _hc_body_error(payload)
         if body_error:
             raise ZConnectError(f"{body_error} from {path} (HTTP 200)")
         return payload
 
     message = payload.get("message") if isinstance(payload, dict) else None
-    if response.status_code == 401:
-        raise ZConnectError(f"HC_TOKEN rejected (401) -- dashboard token expired, paste a fresh one")
     if response.status_code == 403 and message and "Invalid key=value pair" in message:
         raise ZConnectError(f"no such HyperConnect route: {path}")
     raise ZConnectError(f"{response.status_code} from {path}: {message or response.text[:200]}")
