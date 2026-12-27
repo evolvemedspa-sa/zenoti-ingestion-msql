@@ -50,7 +50,7 @@ log_path = os.path.join(log_dir, log_filename)
 
 start_time = datetime.now()
 step_statuses = dict.fromkeys(SCRIPTS, "Skipped")
-failed_script = None
+failed_scripts = []
 
 
 def log(msg):
@@ -85,8 +85,8 @@ for script in SCRIPTS:
     except OSError as error:
         log(f"[FAILED] {script} could not start. {error}")
         step_statuses[script] = "Failed"
-        failed_script = script
-        break
+        failed_scripts.append(script)
+        continue
 
     if result.stdout:
         log_raw(result.stdout)
@@ -98,18 +98,18 @@ for script in SCRIPTS:
     if result.returncode != 0:
         log(f"[FAILED] {script} (exit code {result.returncode}, {elapsed:.1f}s)")
         step_statuses[script] = "Failed"
-        failed_script = script
-        break
+        failed_scripts.append(script)
+        continue
 
     step_statuses[script] = "Success"
     log(f"[DONE] {script} ({elapsed:.1f}s)")
 
 total_elapsed = (datetime.now() - start_time).total_seconds()
 
-if failed_script is None:
+if not failed_scripts:
     log(f"Pipeline complete. Total time: {total_elapsed:.1f}s")
 else:
-    log(f"Pipeline stopped at {failed_script}. Total time: {total_elapsed:.1f}s")
+    log(f"Pipeline finished with {len(failed_scripts)} failed step(s): {', '.join(failed_scripts)}. Total time: {total_elapsed:.1f}s")
 
 log("Ingestion status summary")
 for number, (script, label) in enumerate(SCRIPTS.items(), start=1):
@@ -137,5 +137,5 @@ if parent_folder and (credentials_json or credentials_file):
 else:
     log("GDRIVE_PARENT_FOLDER not set, skipping log upload.")
 
-if failed_script is not None:
+if failed_scripts:
     sys.exit(1)
