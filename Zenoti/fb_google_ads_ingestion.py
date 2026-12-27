@@ -475,6 +475,7 @@ def main(argv=None):
         log(f"Looking for CSV files in {args.csv_dir}.")
     load_dotenv(ZENOTI_DIR / ".env")
     completed = 0
+    failures = []
     for platform in platforms:
         setting, prefix, extra_headers, details = PLATFORMS[platform]
         label = "Google Ads" if platform == "google" else "Facebook Ads"
@@ -514,10 +515,10 @@ def main(argv=None):
                     reload_span=reload_span,
                     match_before=month_start if overlap_span is not None else None,
                 )
-        except Exception:
-            log(f"Stopped after {elapsed_since(platform_started)} while {step}.", label)
-            log(f"{run_name} stopped after {elapsed_since(started)}. Finished {completed} of {len(platforms)} platforms.")
-            raise
+        except Exception as error:
+            log(f"Stopped after {elapsed_since(platform_started)} while {step}. {type(error).__name__}: {error}", label)
+            failures.append(f"{label}: {type(error).__name__}: {error}")
+            continue
 
         results = []
         if reload_span is None or overlap_span is not None:
@@ -543,6 +544,11 @@ def main(argv=None):
         log(f"{status} in {elapsed_since(platform_started)}. {result}", label)
         completed += 1
     log(f"{run_name} finished in {elapsed_since(started)}. Processed {completed} of {len(platforms)} platforms.")
+    if failures:
+        log(f"{run_name} failed for {len(failures)} of {len(platforms)} platforms.")
+        for failure in failures:
+            log(f"[FAILED] {failure}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
